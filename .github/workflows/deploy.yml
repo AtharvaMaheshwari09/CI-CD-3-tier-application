@@ -12,12 +12,11 @@ permissions:
 env:
   FRONTEND_IMAGE: ghcr.io/atharvamaheshwari09/react-frontend
   BACKEND_IMAGE: ghcr.io/atharvamaheshwari09/springboot-backend
+  MYSQL_IMAGE: mysql:8.0
 
 jobs:
 
   build:
-
-    name: Build and Push Docker Images
 
     runs-on: ubuntu-latest
 
@@ -30,10 +29,6 @@ jobs:
         run: |
           echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      ###############################
-      # React
-      ###############################
-
       - name: Build React Image
         run: |
           docker build -t $FRONTEND_IMAGE:latest ./frontend
@@ -41,10 +36,6 @@ jobs:
       - name: Push React Image
         run: |
           docker push $FRONTEND_IMAGE:latest
-
-      ###############################
-      # Spring Boot
-      ###############################
 
       - name: Build Spring Boot Image
         run: |
@@ -56,15 +47,13 @@ jobs:
 
   deploy:
 
-    name: Deploy to EC2
-
     needs: build
 
     runs-on: ubuntu-latest
 
     steps:
 
-      - name: Deploy Application
+      - name: Deploy to EC2
         uses: appleboy/ssh-action@v1.0.3
 
         with:
@@ -76,12 +65,51 @@ jobs:
 
             echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-            cd /home/ubuntu/3-tier-application
+            # Pull latest images
+            docker pull ghcr.io/atharvamaheshwari09/react-frontend:latest
+            docker pull ghcr.io/atharvamaheshwari09/springboot-backend:latest
+            docker pull mysql:8.0
 
-            docker compose pull
+            # Remove old containers
+            docker rm -f frontend || true
+            docker rm -f backend || true
+            docker rm -f mysql || true
 
-            docker compose down
+            # Remove old network
+            docker network rm three-tier-network || true
 
-            docker compose up -d
+            # Create network
+            docker network create three-tier-network
+
+            # Start MySQL
+            docker run -d \
+              --name mysql \
+              --network three-tier-network \
+              -e MYSQL_ROOT_PASSWORD=root \
+              -e MYSQL_DATABASE=appdb \
+              -e MYSQL_USER=appuser \
+              -e MYSQL_PASSWORD=apppassword \
+              -p 3306:3306 \
+              mysql:8.0
+
+            # Wait for MySQL
+            sleep 30
+
+            # Start Spring Boot
+            docker run -d \
+              --name backend \
+              --network three-tier-network \
+              -e SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/appdb \
+              -e SPRING_DATASOURCE_USERNAME=appuser \
+              -e SPRING_DATASOURCE_PASSWORD=apppassword \
+              -p 8080:8080 \
+              ghcr.io/atharvamaheshwari09/springboot-backend:latest
+
+            # Start React
+            docker run -d \
+              --name frontend \
+              --network three-tier-network \
+              -p 80:80 \
+              ghcr.io/atharvamaheshwari09/react-frontend:latest
 
             docker image prune -f
