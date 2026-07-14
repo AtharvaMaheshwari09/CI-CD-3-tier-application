@@ -10,11 +10,14 @@ permissions:
   packages: write
 
 env:
-  FRONTEND_IMAGE: ghcr.io/${{ github.repository_owner }}/react-frontend
-  BACKEND_IMAGE: ghcr.io/${{ github.repository_owner }}/springboot-backend
+  FRONTEND_IMAGE: ghcr.io/atharvamaheshwari09/react-frontend
+  BACKEND_IMAGE: ghcr.io/atharvamaheshwari09/springboot-backend
 
 jobs:
-  deploy:
+
+  build:
+
+    name: Build and Push Docker Images
 
     runs-on: ubuntu-latest
 
@@ -23,39 +26,45 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Login to GitHub Container Registry
+      - name: Login to GHCR
         run: |
           echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      #####################################################
-      # Build React Image
-      #####################################################
+      ###############################
+      # React
+      ###############################
 
-      - name: Build React Docker Image
+      - name: Build React Image
         run: |
           docker build -t $FRONTEND_IMAGE:latest ./frontend
 
-      - name: Push React Docker Image
+      - name: Push React Image
         run: |
           docker push $FRONTEND_IMAGE:latest
 
-      #####################################################
-      # Build Spring Boot Image
-      #####################################################
+      ###############################
+      # Spring Boot
+      ###############################
 
-      - name: Build Spring Boot Docker Image
+      - name: Build Spring Boot Image
         run: |
           docker build -t $BACKEND_IMAGE:latest ./backend
 
-      - name: Push Spring Boot Docker Image
+      - name: Push Spring Boot Image
         run: |
           docker push $BACKEND_IMAGE:latest
 
-      #####################################################
-      # Deploy to EC2
-      #####################################################
+  deploy:
 
-      - name: Deploy to EC2
+    name: Deploy to EC2
+
+    needs: build
+
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - name: Deploy Application
         uses: appleboy/ssh-action@v1.0.3
 
         with:
@@ -65,9 +74,9 @@ jobs:
 
           script: |
 
-            cd /home/ubuntu/3-tier-application
-
             echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+            cd /home/ubuntu/3-tier-application
 
             docker compose pull
 
