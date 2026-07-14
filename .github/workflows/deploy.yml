@@ -1,0 +1,78 @@
+name: Build and Deploy Three Tier Application
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  FRONTEND_IMAGE: ghcr.io/${{ github.repository_owner }}/react-frontend
+  BACKEND_IMAGE: ghcr.io/${{ github.repository_owner }}/springboot-backend
+
+jobs:
+  deploy:
+
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Login to GitHub Container Registry
+        run: |
+          echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      #####################################################
+      # Build React Image
+      #####################################################
+
+      - name: Build React Docker Image
+        run: |
+          docker build -t $FRONTEND_IMAGE:latest ./frontend
+
+      - name: Push React Docker Image
+        run: |
+          docker push $FRONTEND_IMAGE:latest
+
+      #####################################################
+      # Build Spring Boot Image
+      #####################################################
+
+      - name: Build Spring Boot Docker Image
+        run: |
+          docker build -t $BACKEND_IMAGE:latest ./backend
+
+      - name: Push Spring Boot Docker Image
+        run: |
+          docker push $BACKEND_IMAGE:latest
+
+      #####################################################
+      # Deploy to EC2
+      #####################################################
+
+      - name: Deploy to EC2
+        uses: appleboy/ssh-action@v1.0.3
+
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_KEY }}
+
+          script: |
+
+            cd /home/ubuntu/3-tier-application
+
+            echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+            docker compose pull
+
+            docker compose down
+
+            docker compose up -d
+
+            docker image prune -f
